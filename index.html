@@ -206,7 +206,7 @@ rt{font-size:.5em;font-weight:400}
 </script>
 </head>
 <body>
-<!-- build: 2026-11-27b -->
+<!-- build: 2026-11-27c -->
 <div id="stage"></div>
 
 <div id="cab" aria-hidden="true">
@@ -269,7 +269,7 @@ rt{font-size:.5em;font-weight:400}
 
 <div id="toast" class="panel"></div>
 <div id="banner" class="panel"></div>
-<div id="ver">v2026-11-27b</div>
+<div id="ver">v2026-11-27c</div>
 
 <section id="title" class="screen">
   <div class="titleWrap">
@@ -303,7 +303,7 @@ import * as THREE from 'three';
    速度は km/h、加速度は km/h/s、距離は m（線路にそった長さ）
    ===================================================================== */
 const CFG = {
-  version: 'v2026-11-27b',
+  version: 'v2026-11-27c',
   pixelRatioMax: 2,
   stations: [
     { name: 'さくら',   s: 110 },
@@ -327,7 +327,7 @@ const CFG = {
   stopTol: 15,       // 停止位置から±この距離なら「駅に着いた」
   passDist: 70,      // これ以上行きすぎると通過あつかい
   dwellFirst: 2.0, dwell: 2.5, melodySec: 1.2,
-  cam: { blend: 2.4, cabFov: 62, extFov: 48, auto: true },   // blend＝視点が切り替わるのにかける秒数
+  cam: { blend: 2.4, cabFov: 62, extFov: 48, auto: true, firstDelay: 22 },   // firstDelay＝発車してから最初の自動切り替えまでの秒数   // blend＝視点が切り替わるのにかける秒数
   sound: { master: 0.55 },
 };
 
@@ -968,9 +968,7 @@ function newLeg() { G.leg = { overspeed: 0, eb: false, from: G.cur }; }
 function buildEvents() {
   const S = CFG.stations;
   G.events = [
-    { s: S[0].s + 60, kind: 'side', dur: 6 },
     { s: CFG.river.s - 75, kind: 'bridge', dur: 7.5 },
-    { s: S[2].s - 300, kind: 'aerial', dur: 6 },
     { s: TUN.s0 - 100, kind: 'portalIn', dur: 7 },
     { s: TUN.s1 - 25, kind: 'portalOut', dur: 6.5 },
   ].map(e => ({ ...e, fired: false }));
@@ -1070,7 +1068,7 @@ function resetRun() {
   G.s = G.prevS = CFG.stations[0].s; G.v = 0; G.target = 1; G.cur = 0; G.time = 0;
   G.phase = 'dwell'; G.phaseT = 0; G.doors = 1; G.doorsTarget = 1; G.closing = false; G.finishing = false; G.finished = false; G.firstDwell = true;
   G.lever = 3; G.easy = { prompt: null, braked: false }; G.results = []; G.manualView = 0; G.auto = { kind: null, until: 0, anchor: null, look: null, id: 0 };
-  G.forceStop = false; G.moved = false; G.shortHinted = false; G.clackAcc = 0;
+  G.forceStop = false; G.runSec = 0; G.moved = false; G.shortHinted = false; G.clackAcc = 0;
   STN.forEach((st, i) => st.people.forEach(p => { p.gone = false; p.g.visible = true; p.lat = p.lat0; p.g.scale.setScalar(1); trackPoint(p.s, p.lat, 1.08, p.g.position); }));
   buildEvents(); newLeg(); placeTrain(G.s); setDoorsVisual(1);
 }
@@ -1088,8 +1086,7 @@ function setPhase(p) { G.phase = p; G.phaseT = 0; }
 function startClosing() { if (G.closing) return; G.closing = true; G.closeT = 0; SND.melody(); }
 function depart() {
   setPhase('run'); G.moved = false; G.shortHinted = false; newLeg();
-  triggerAuto('trackside', 6, trackPoint(G.s + 70, -9, 2.2, new THREE.Vector3()));
-  if (G.level === 'easy') { G.easy.braked = false; G.easy.prompt = null; }
+    if (G.level === 'easy') { G.easy.braked = false; G.easy.prompt = null; }
   toast('しゅっぱつ しんこう！', 1.8);
 }
 function openDoors() {
@@ -1304,8 +1301,11 @@ function updatePlay(dt) {
       if (G.target < last) passStation(); else G.forceStop = true;
     }
     // 自動カメラのきっかけ
+    G.runSec += dt;
     for (const ev of G.events) {
-      if (!ev.fired && G.prevS < ev.s && G.s >= ev.s) { ev.fired = true; if (!isLocked() && G.manualView === 0) triggerAuto(ev.kind, ev.dur); }
+      if (ev.fired || G.s < ev.s) continue;
+      if (G.s > ev.s + 130) { ev.fired = true; continue; }     // 発車から時間がたっていないうちに通りすぎたら見送る
+      if (G.runSec >= CFG.cam.firstDelay) { ev.fired = true; if (!isLocked() && G.manualView === 0) triggerAuto(ev.kind, ev.dur); }
     }
     // 線路のつなぎ目の音
     G.clackAcc += G.v * dt; if (G.clackAcc >= 25) { G.clackAcc -= 25; SND.clack(G.v); }
