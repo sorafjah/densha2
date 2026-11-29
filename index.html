@@ -275,7 +275,7 @@ rt{font-size:.5em;font-weight:400}
 
 <div id="toast" class="panel"></div>
 <div id="banner" class="panel"></div>
-<div id="ver">v2026-11-29b</div>
+<div id="ver">v2026-11-29c</div>
 
 <section id="title" class="screen">
   <div class="titleWrap">
@@ -309,7 +309,7 @@ import * as THREE from 'three';
    速度は km/h、加速度は km/h/s、距離は m（線路にそった長さ）
    ===================================================================== */
 const CFG = {
-  version: 'v2026-11-29b',
+  version: 'v2026-11-29c',
   pixelRatioMax: 2,
   stations: [
     { name: 'さくら',   s: 110 },
@@ -533,7 +533,7 @@ function flushBeams() {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setIndex(idx); geo.computeVertexNormals();
-  groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   groundCol = geo.attributes.color; groundBase = new Float32Array(col);
   scene.add(new THREE.Mesh(geo, groundMat));
 }
@@ -541,7 +541,7 @@ function flushBeams() {
 /* ---- 遠くの山 ---- */
 {
   const geo = new THREE.ConeGeometry(1, 1, 7);
-  mountMat = new THREE.MeshLambertMaterial({ color: 0x6f8f8a, flatShading: true });
+  mountMat = new THREE.MeshLambertMaterial({ color: 0x6f8f8a, flatShading: true, side: THREE.DoubleSide });
   const n = 26, mesh = new THREE.InstancedMesh(geo, mountMat, n);
   const o = new THREE.Object3D(), r = rng(21);
   for (let i = 0; i < n; i++) {
