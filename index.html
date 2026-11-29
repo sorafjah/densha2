@@ -96,6 +96,7 @@ rt{font-size:.5em;font-weight:400}
 #ctrlEasy .eb .ic{font-size:46px}
 #ctrlEasy .eb.horn{grid-column:auto;height:104px;border-color:#7fd0ff;background:#12303f;animation:glowB 1s ease-in-out infinite}
 #infoTheme{font-size:15px;color:var(--muted);margin-top:4px}
+#statusTag{position:absolute;left:50%;top:calc(14px + env(safe-area-inset-top,0px));transform:translateX(-50%);padding:10px 22px;font-size:22px;font-weight:700;pointer-events:none;white-space:nowrap;border:2px solid var(--line)}
 .lv-row.glow{box-shadow:inset 0 0 0 4px #5fd27e;animation:glowRow .7s ease-in-out infinite}
 .lv-row.glow::before{content:'👉';position:absolute;left:-46px;font-size:30px}
 @keyframes glowRow{50%{background:rgba(95,210,126,.5)}}
@@ -209,7 +210,7 @@ rt{font-size:.5em;font-weight:400}
 </script>
 </head>
 <body>
-<!-- build: 2026-11-29 -->
+<!-- build: 2026-11-29b -->
 <div id="stage"></div>
 
 <div id="cab" aria-hidden="true">
@@ -233,6 +234,7 @@ rt{font-size:.5em;font-weight:400}
     <div id="infoDist">1500<small>m</small></div>
     <div id="infoTheme"></div>
   </div>
+  <div id="statusTag" class="panel" hidden></div>
   <div id="stopGuide" class="panel" hidden>
     <div id="sgLabel">とまる ところまで <b id="sgNum">0</b> m</div>
     <div id="sgBar"><div id="sgGood"></div><div id="sgMark"></div><div id="sgTrain"></div></div>
@@ -273,7 +275,7 @@ rt{font-size:.5em;font-weight:400}
 
 <div id="toast" class="panel"></div>
 <div id="banner" class="panel"></div>
-<div id="ver">v2026-11-29</div>
+<div id="ver">v2026-11-29b</div>
 
 <section id="title" class="screen">
   <div class="titleWrap">
@@ -307,7 +309,7 @@ import * as THREE from 'three';
    速度は km/h、加速度は km/h/s、距離は m（線路にそった長さ）
    ===================================================================== */
 const CFG = {
-  version: 'v2026-11-29',
+  version: 'v2026-11-29b',
   pixelRatioMax: 2,
   stations: [
     { name: 'さくら',   s: 110 },
@@ -680,7 +682,7 @@ function buildStation(i) {
     p.add(body, head, hair);
     const s = st - 8 - k * 6.2 - pr() * 2, lat = 3.4 + pr() * 2.4;
     trackPoint(s, lat, 1.08, v); p.position.copy(v);
-    people.push({ g: p, s, lat, lat0: lat, delay: k * .35 + pr() * .3, gone: false });
+    people.push({ g: p, s, lat, lat0: lat, delay: k * .2 + pr() * .3, gone: false });
     grp.add(p);
   }
   scene.add(grp);
@@ -1058,7 +1060,7 @@ function buildEvents() {
   const S = CFG.stations;
   G.events = [
     { s: CFG.river.s - 75, kind: 'bridge', dur: 7.5 },
-    { s: TUN.s0 - 100, kind: 'portalIn', dur: 7 },
+    { s: CFG.stations.filter(x => x.s < TUN.s0).pop().s + 5, kind: 'portalIn', dur: 40, endS: TUN.s0 + 25 },   // トンネルの手前の駅を出たらすぐ外カメラに。電車が入りおわるころ運転席にもどる
     { s: TUN.s1 - 25, kind: 'portalOut', dur: 6.5 },
   ].map(e => ({ ...e, fired: false }));
 }
@@ -1170,7 +1172,7 @@ function startGame(level, themeId) {
   elSpeedo.hidden = level === 'easy'; elEasySpeed.hidden = level !== 'easy'; elLimitWrap.hidden = level === 'easy';
   requestAnimationFrame(() => setLever(3));
   if (level === 'easy') { G.easy.prompt = null; G.easy.boardWait = true; G.easy.clearT = 0; }
-  G.camKind = ''; snapToCab();
+  { const st0 = CFG.stations[0].s; G.auto = { kind: 'platform', until: 1e9, id: 1, endS: 0, anchor: trackPoint(st0 + 6, 4.4, 2.9, new THREE.Vector3()), look: trackPoint(st0 - 32, .5, 2.4, new THREE.Vector3()) }; G.camKind = ''; G.camKey = ''; }
   openHelp(false);
 }
 function setPhase(p) { G.phase = p; G.phaseT = 0; }
@@ -1185,7 +1187,7 @@ function openDoors() {
   G.cur = G.target; G.target = Math.min(G.target + 1, CFG.stations.length - 1);
   setPhase('dwell'); G.firstDwell = false;
   const st = CFG.stations[G.cur].s;
-  G.auto.id++; G.auto.kind = 'platform'; G.auto.until = 1e9; G.auto.anchor = trackPoint(st + 6, 4.4, 2.9, new THREE.Vector3()); G.auto.look = trackPoint(st - 32, .5, 2.4, new THREE.Vector3());
+  G.auto.id++; G.auto.kind = 'platform'; G.auto.endS = 0; G.auto.until = 1e9; G.auto.anchor = trackPoint(st + 6, 4.4, 2.9, new THREE.Vector3()); G.auto.look = trackPoint(st - 32, .5, 2.4, new THREE.Vector3());
   if (G.cur === CFG.stations.length - 1) G.finishing = true;
   else if (G.level === 'easy') { G.easy.boardWait = true; G.easy.clearT = 0; }
 }
@@ -1226,9 +1228,9 @@ function pressEasy(act) {
 }
 
 /* ---------------- カメラ ---------------- */
-function triggerAuto(kind, dur, anchor, look) {
+function triggerAuto(kind, dur, anchor, look, endS) {
   if (!CFG.cam.auto) return;
-  G.auto.id++; G.auto.kind = kind; G.auto.until = G.time + dur; G.auto.anchor = anchor || null; G.auto.look = look || null;
+  G.auto.id++; G.auto.kind = kind; G.auto.until = G.time + dur; G.auto.anchor = anchor || null; G.auto.look = look || null; G.auto.endS = endS || 0;
 }
 function isLocked() {
   const ld = !G.level || G.level === 'easy' ? 0 : CFG[G.level].lockDist;
@@ -1256,7 +1258,7 @@ function computeTarget(kind) {
     case 'side': trackPoint(G.s - 22, -15, 3.2, p); trackPoint(G.s - 22, 0, 2.4, _v1); lookQuat(p, _v1, q); tgt.fov = 55; break;
     case 'aerial': trackPoint(G.s - 75, -38, 42, p); trackPoint(G.s + 10, 0, 0, _v1); lookQuat(p, _v1, q); break;
     case 'bridge': { trackPoint(CFG.river.s, 0, 0, _v3); p.set(_v3.x + RDX * 48, -1.2, _v3.z + RDZ * 48); lookQuat(p, trainMid(_v2), q); tgt.fov = 50; break; }
-    case 'portalIn': trackPoint(TUN.s0 - 28, 11, 8.5, p); lookQuat(p, trainMid(_v2), q); break;
+    case 'portalIn': trackPoint(TUN.s0 - 75, 15, 6.5, p); lookQuat(p, trainMid(_v2), q); break;
     case 'portalOut': trackPoint(TUN.s1 + 55, -10, 3.5, p); trackPoint(G.s - 8, 0, 2.6, _v1); lookQuat(p, _v1, q); break;
     case 'finale': { const t = clamp((G.time - G.endStartT) / CFG.endSec, 0, 1); trackPoint(G.s - 110 + 70 * t, -21, 8 + 6 * ease(t), p); trackPoint(G.s - 30, 0, 2.6, _v1); lookQuat(p, _v1, q); tgt.fov = 50; break; }
     case 'trackside': case 'platform':
@@ -1278,7 +1280,7 @@ function updateCamera(dt) {
   else if (isLocked()) { want = key = 'cab'; }
   else if (G.ending) { want = key = 'finale'; }
   else if (G.manualView > 0) { want = key = VIEWS[G.manualView]; }
-  else if (G.auto.kind && G.time < G.auto.until) { want = G.auto.kind; key = want + G.auto.id; }
+  else if (G.auto.kind && G.time < G.auto.until && !(G.auto.endS && G.s > G.auto.endS)) { want = G.auto.kind; key = want + G.auto.id; }
   if (key !== G.camKey) {
     if (G.camKey === '' || G.camKind === 'title' || want === 'title') { G.camKey = key; G.camKind = want; computeTarget(want); camera.position.copy(tgt.pos); camera.quaternion.copy(tgt.quat); G.cabAmt = tgt.cab; trans.t = 1; }
     else { snapshot(); G.camKey = key; G.camKind = want; }
@@ -1326,7 +1328,7 @@ function updatePlay(dt) {
   // お客さんが全員のりおわったか
   const allBoarded = G.phase === 'dwell' && G.doors > .8 && STN[G.cur].people.every(p => p.gone);
   if (G.level === 'easy' && G.easy.boardWait && G.phase === 'dwell' && !G.finishing) {
-    if (allBoarded) { G.easy.clearT += dt; if (G.easy.clearT > .8) { G.easy.boardWait = false; G.easy.prompt = 'close'; } }
+    if (allBoarded) { G.easy.clearT += dt; if (G.easy.clearT > .5) { G.easy.boardWait = false; G.easy.prompt = 'close'; } }
   }
   // ドアを閉める（発車メロディ → チャイム → ドアが閉まる）
   if (G.phase === 'dwell' && G.level !== 'easy' && !G.finishing && !G.closing && allBoarded && G.phaseT > (G.firstDwell ? CFG.dwellFirst : CFG.dwell)) startClosing();
@@ -1334,7 +1336,8 @@ function updatePlay(dt) {
     G.closeT += dt;
     if (G.closeT >= CFG.melodySec && G.doorsTarget === 1) { G.doorsTarget = 0; SND.chime(); SND.air(); }
     if (G.doorsTarget === 0 && G.doors <= .001) {
-      G.closing = false; setPhase('ready'); G.depTime = G.time; G.auto.until = Math.min(G.auto.until, G.time + .6);
+      G.closing = false; setPhase('ready'); G.depTime = G.time;
+      if (!G.events.some(e => e.kind === 'portalIn' && !e.fired && e.s > G.s && e.s < CFG.stations[G.target].s)) G.auto.until = Math.min(G.auto.until, G.time + .6);   // トンネルの前の駅では、駅のカメラのまま発車してトンネルの外カメラへつなぐ
       if (G.level === 'easy') { G.easy.prompt = 'go'; }
       else toast('ドアが しまったよ。レバーを「すすむ」へ！', 2.6);
     }
@@ -1408,7 +1411,7 @@ function updatePlay(dt) {
     for (const ev of G.events) {
       if (ev.fired || G.s < ev.s) continue;
       if (G.s > ev.s + 130) { ev.fired = true; continue; }     // 発車から時間がたっていないうちに通りすぎたら見送る
-      if (G.runSec >= CFG.cam.firstDelay) { ev.fired = true; if (!isLocked() && G.manualView === 0) triggerAuto(ev.kind, ev.dur); }
+      if (G.runSec >= CFG.cam.firstDelay) { ev.fired = true; if (!isLocked() && G.manualView === 0) triggerAuto(ev.kind, ev.dur, null, null, ev.endS); }
     }
     // 線路のつなぎ目の音
     G.clackAcc += G.v * dt; if (G.clackAcc >= 25) { G.clackAcc -= 25; SND.clack(G.v); }
@@ -1422,7 +1425,7 @@ function updatePlay(dt) {
     const people = STN[G.cur].people;
     for (const p of people) {
       if (p.gone) continue; if (G.phaseT < p.delay + .3) continue;
-      p.lat -= dt * 1.6; if (p.lat < 1.9) { p.gone = true; p.g.visible = false; continue; }
+      p.lat -= dt * 2.2; if (p.lat < 1.9) { p.gone = true; p.g.visible = false; continue; }
       trackPoint(p.s, p.lat, 1.08, p.g.position);
     }
   }
@@ -1482,6 +1485,10 @@ function updateHUD() {
     elSgGood.style.left = x(3) + '%'; elSgGood.style.width = (x(-3) - x(3)) + '%';
     setText(elSgNum, Math.abs(dist) < 10 ? dist.toFixed(1) : Math.round(dist));
   }
+  // 駅でとまっているあいだ、いま何をしているかを出す
+  let tag = '';
+  if (G.phase === 'dwell' && !G.finishing && !G.paused) tag = G.closing ? '🚪 ドアが しまります' : STN[G.cur].people.every(p => p.gone) ? '' : '🚶 おきゃくさんが のっています… ちょっと まってね';
+  const elTag = $('statusTag'); elTag.hidden = !tag; if (tag) setText(elTag, tag);
   // ふつう：ブレーキのヒント（光るレバーの位置とひとこと）
   const L = CFG[G.level];
   let hRow = -1, hMsg = '';
